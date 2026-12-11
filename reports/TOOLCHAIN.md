@@ -1,18 +1,19 @@
 # Toolchain
 
-Recorded 2026-08-26 on aarch64-apple-darwin. Pins match the Binder spike
-README (`runtimeverification/kernel-rust-verification-spike`) except where
-the local stable rustc is newer; that drift is recorded, not silent.
+Recorded 2026-08-26 on aarch64-apple-darwin. The Charon, Aeneas and Lean pins
+are those of the pipeline in
+[`runtimeverification/kernel-rust-verification-spike`](https://github.com/runtimeverification/kernel-rust-verification-spike);
+the only drift is the newer local stable rustc, recorded below.
 
 | Component | Pin | What ran here |
 |---|---|---|
-| Charon | commit `909ff09a`, v0.1.220 (`--preset=aeneas`) | `/Users/dzatona/charon` @ `909ff09ad0f144f83d354f2c3d26f631fb9f8e9a`, crate version `0.1.220` |
+| Charon | commit `909ff09a`, v0.1.220 (`--preset=aeneas`) | `~/charon` @ `909ff09ad0f144f83d354f2c3d26f631fb9f8e9a`, crate version `0.1.220` |
 | Charon rustc | nightly-2026-06-01 (Charon's `rust-toolchain`) | same; extra Charon targets trimmed locally to `aarch64-apple-darwin` only (disk), channel unchanged |
-| Aeneas | commit `c2015b86` | `/Users/dzatona/aeneas` @ `c2015b86` (`Add bitwise operators on booleans. (#967)`); `charon-pin` matches `909ff09a` |
+| Aeneas | commit `c2015b86` | `~/aeneas` @ `c2015b86` (`Add bitwise operators on booleans. (#967)`); `charon-pin` matches `909ff09a` |
 | Lean / mathlib | v4.31.0 | `leanprover/lean4:v4.31.0` (elan); mathlib4 `v4.31.0` via Aeneas `lakefile.lean` |
-| rustc (crate tests) | stable 1.94.0 in the spike | **local stable is 1.95.0** (`59807616e 2026-04-14`); crate `rust-version = "1.92"` |
+| rustc (crate tests) | stable 1.94.0 in that pipeline | **local stable is 1.95.0** (`59807616e 2026-04-14`); crate `rust-version = "1.92"` |
 
-## Install (this machine)
+## Install
 
 ```sh
 # Charon

@@ -4,27 +4,26 @@
 //! [`Reader::read_bstr_fixed_64`], [`Reader::read_bstr_fixed_16`],
 //! [`Reader::read_array_header`], [`Reader::read_map_header`],
 //! [`Reader::read_fixed_byte`], [`Reader::next_map_key`], and [`Reader::finish`]
-//! are copied from `kntrl-license-core` `cbor/reader.rs`. [`read_sign1_envelope`]
-//! composes the `COSE_Sign1` array-of-4 prefix of `verify`.
+//! form the canonical-CBOR reader. [`read_sign1_envelope`]
+//! composes the `COSE_Sign1` array-of-4 prefix of signature verification.
 //! [`decode_protected_header`] is the unrolled `{1,4,100}` map (three
 //! [`Reader::next_map_key`] calls, not a walker). [`build_sig_structure`]
 //! rebuilds RFC 9052 `Sig_structure` into a `[u8; MAX_MESSAGE_LEN]` buffer.
-//! [`parse_sign1`] is `verify` minus crypto: those three helpers, then
+//! [`parse_sign1`] is verification minus crypto: those three helpers, then
 //! [`Parsed`]. [`slice_validated_uints`] is a looping specialization of
-//! `slice_validated_array` (`while seen < count`). Every line that is not a
-//! verbatim copy of that path is marked `// EXTRACT:` or `// REMODEL:`.
+//! `slice_validated_array` (`while seen < count`). Constructs the Charon/Aeneas
+//! pipeline cannot model are replaced by equivalent bounds-checked forms, noted
+//! where they occur.
 
-// EXTRACT: standalone crate is `no_std` and allocator-free; the source crate
-// is also `no_std` by default, but this file does not pull the rest of it.
+// Standalone crate: `no_std` and allocator-free.
 #![no_std]
-// EXTRACT: the source path is already safe; keep it that way in the proof crate.
+// Keep the crate free of `unsafe`.
 #![forbid(unsafe_code)]
 
 /// A malformed or non-canonical CBOR byte sequence.
 ///
-/// EXTRACT: copied from `kntrl-license-core` `error.rs`, keeping only the
-/// variants this path can produce. `thiserror` is dropped so Charon sees a
-/// plain `Copy` enum and no proc-macro dependency.
+/// Only the variants this path can produce are kept. The enum is a plain
+/// `Copy` type with no proc-macro dependency so Charon can extract it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum CodecError {
@@ -56,12 +55,12 @@ pub enum CodecError {
 
 /// A `COSE_Sign1` envelope that is structurally malformed.
 ///
-/// EXTRACT: copied from `kntrl-license-core` `error.rs` `CoseError`, keeping
-/// only the variants the envelope and protected-header paths can produce
+/// Only the variants the envelope and protected-header paths can produce are
+/// kept
 /// (`Codec`, `MalformedEnvelope`, `NonEmptyUnprotectedHeader`,
 /// `MalformedProtectedHeader`, `UnsupportedAlgorithm`, `UnknownTyp`).
-/// `thiserror` is dropped so Charon sees a plain `Copy` enum. Codec errors
-/// wrap as [`CoseError::Codec`] via [`From`] (source: `#[from] CodecError`).
+/// The enum is a plain `Copy` type so Charon can extract it. Codec errors
+/// wrap as [`CoseError::Codec`] via [`From`].
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum CoseError {
@@ -79,9 +78,8 @@ pub enum CoseError {
     UnknownTyp,
 }
 
-// EXTRACT: source is `#[from] CodecError` on `CoseError::Codec` (thiserror).
-// Same wrap: `?` on a `CodecError` in a `Result<_, CoseError>` function
-// becomes `CoseError::Codec(...)`. thiserror is not pulled.
+// `?` on a `CodecError` in a `Result<_, CoseError>` function becomes
+// `CoseError::Codec(...)`.
 impl From<CodecError> for CoseError {
     fn from(error: CodecError) -> Self {
         Self::Codec(error)
@@ -100,8 +98,7 @@ const MAJOR_TEXT: u8 = 0x60;
 const MAJOR_ARRAY: u8 = 0x80;
 /// Fixed stack buffer for a reconstructed `Sig_structure`.
 ///
-/// EXTRACT: copied from `kntrl-license-core` `cose/mod.rs`. A cap on each
-/// input bstr at this size does not imply the encoded structure fits.
+/// A cap on each input bstr at this size does not imply the encoded structure fits.
 pub const MAX_MESSAGE_LEN: usize = 4096;
 /// Major type 5 (map), pre-shifted into the top-3-bits position.
 const MAJOR_MAP: u8 = 0xA0;
@@ -114,9 +111,8 @@ const ALG_EDDSA_BYTE: u8 = MAJOR_NEGATIVE | 0x07;
 
 /// The COSE protected-header `typ` discriminant.
 ///
-/// EXTRACT: copied from `kntrl-license-core` `types.rs`, keeping only this
-/// enum and [`Typ::from_u64`]. Product meaning of each variant is outside
-/// the no-panic claim. `Hash` is dropped (unused on this path).
+/// Only this enum and [`Typ::from_u64`] are modelled. The application meaning
+/// of each variant is outside the no-panic claim.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum Typ {
@@ -157,8 +153,8 @@ pub const AAD_TRUST_UPDATE: &[u8] = b"kntrl/trust-update/v1";
 
 /// Returns the exact `external_aad` ASCII bytes for `typ`.
 ///
-/// EXTRACT: copied from `kntrl-license-core` `domain.rs`. Match only; product
-/// meaning of each token is outside the no-panic claim.
+/// Match only; the application meaning of each token is outside the no-panic
+/// claim.
 #[must_use]
 pub const fn external_aad(typ: Typ) -> &'static [u8] {
     match typ {
@@ -173,7 +169,7 @@ pub const fn external_aad(typ: Typ) -> &'static [u8] {
 ///
 /// Every `read_*` method on the chosen path rejects non-canonical encodings
 /// (extra-length forms, indefinite-length items) as it goes.
-// REMODEL: dropped `Debug`/`Clone`/`Copy` so Aeneas does not emit an opaque
+// `Debug`/`Clone`/`Copy` are not derived so Aeneas does not emit an opaque
 // `fmt` axiom for `&[u8]` (unused on the no-panic path).
 pub struct Reader<'a> {
     buf: &'a [u8],
@@ -210,8 +206,8 @@ impl<'a> Reader<'a> {
     /// # Errors
     /// Returns [`CodecError::UnexpectedEnd`] if fewer than `n` bytes remain.
     fn take(&mut self, n: usize) -> Result<&'a [u8], CodecError> {
-        // REMODEL: `Option::ok_or` is an Aeneas-unknown external (opaque axiom).
-        // Same `checked_add` + `slice::get` as source; `None` is still UnexpectedEnd.
+        // `Option::ok_or` is an Aeneas-unknown external (opaque axiom), so
+        // `checked_add` + `slice::get` are matched directly; `None` is UnexpectedEnd.
         let end = match self.pos.checked_add(n) {
             Some(end) => end,
             None => return Err(CodecError::UnexpectedEnd),
@@ -254,8 +250,8 @@ impl<'a> Reader<'a> {
             25 => {
                 let bytes = self.take(2)?;
                 let value = u64::from(u16::from_be_bytes([get_u8(bytes, 0)?, get_u8(bytes, 1)?]));
-                // REMODEL: `u8::try_from(value).is_ok()` is an Aeneas-unknown
-                // `TryFrom<u64>` axiom; the bound is the same as source.
+                // `u8::try_from(value).is_ok()` is an Aeneas-unknown
+                // `TryFrom<u64>` axiom; the bound is checked directly instead.
                 if value <= u64::from(u8::MAX) {
                     return Err(CodecError::NonCanonicalLength);
                 }
@@ -269,7 +265,7 @@ impl<'a> Reader<'a> {
                     get_u8(bytes, 2)?,
                     get_u8(bytes, 3)?,
                 ]));
-                // REMODEL: same as `u16::try_from(value).is_ok()` in source.
+                // Equivalent to `u16::try_from(value).is_ok()`.
                 if value <= u64::from(u16::MAX) {
                     return Err(CodecError::NonCanonicalLength);
                 }
@@ -287,7 +283,7 @@ impl<'a> Reader<'a> {
                     get_u8(bytes, 6)?,
                     get_u8(bytes, 7)?,
                 ]);
-                // REMODEL: same as `u32::try_from(value).is_ok()` in source.
+                // Equivalent to `u32::try_from(value).is_ok()`.
                 if value <= u64::from(u32::MAX) {
                     return Err(CodecError::NonCanonicalLength);
                 }
@@ -317,8 +313,8 @@ impl<'a> Reader<'a> {
     /// [`CodecError::UnexpectedEnd`] if the input is truncated.
     pub fn read_bstr(&mut self) -> Result<&'a [u8], CodecError> {
         let len = self.read_head(MAJOR_BSTR)?;
-        // REMODEL: `usize::try_from(len).map_err(...)` is an Aeneas-unknown
-        // `TryFrom<u64>` / `map_err` pair; the overflow check is the same.
+        // `usize::try_from(len).map_err(...)` is an Aeneas-unknown
+        // `TryFrom<u64>` / `map_err` pair; the overflow check is written directly.
         if len > usize::MAX as u64 {
             return Err(CodecError::LengthOverflow);
         }
@@ -329,8 +325,7 @@ impl<'a> Reader<'a> {
 
     /// Reads a canonical CBOR byte string that must be exactly 64 bytes long.
     ///
-    /// EXTRACT: source is `read_bstr_fixed::<N>`; this crate monomorphizes N=64
-    /// (COSE_Sign1 signature). Kid N=16 is [`Reader::read_bstr_fixed_16`].
+    /// Fixed length N=64 (`COSE_Sign1` signature). Kid N=16 is [`Reader::read_bstr_fixed_16`].
     ///
     /// # Errors
     /// As [`Reader::read_bstr`], plus [`CodecError::WrongLength`] if the decoded
@@ -338,7 +333,7 @@ impl<'a> Reader<'a> {
     /// checked — a truncated 64-byte claim stays [`CodecError::UnexpectedEnd`].
     pub fn read_bstr_fixed_64(&mut self) -> Result<[u8; 64], CodecError> {
         let bytes = self.read_bstr()?;
-        // REMODEL: `try_from(...).map_err(...)` → match; same WrongLength.
+        // The length mismatch is reported as WrongLength.
         // Do not reject `len != 64` before `take` (that would turn a truncated
         // body into WrongLength).
         match <[u8; 64]>::try_from(bytes) {
@@ -349,8 +344,7 @@ impl<'a> Reader<'a> {
 
     /// Reads a canonical CBOR byte string that must be exactly 16 bytes long.
     ///
-    /// EXTRACT: source is `read_bstr_fixed::<N>`; this crate monomorphizes N=16
-    /// (protected-header kid).
+    /// Fixed length N=16 (protected-header kid).
     ///
     /// # Errors
     /// As [`Reader::read_bstr`], plus [`CodecError::WrongLength`] if the decoded
@@ -358,7 +352,7 @@ impl<'a> Reader<'a> {
     /// checked — a truncated 16-byte claim stays [`CodecError::UnexpectedEnd`].
     pub fn read_bstr_fixed_16(&mut self) -> Result<[u8; 16], CodecError> {
         let bytes = self.read_bstr()?;
-        // REMODEL: `try_from(...).map_err(...)` → match; same WrongLength.
+        // The length mismatch is reported as WrongLength.
         // Do not reject `len != 16` before `take` (that would turn a truncated
         // body into WrongLength).
         match <[u8; 16]>::try_from(bytes) {
@@ -389,8 +383,7 @@ impl<'a> Reader<'a> {
     /// Returns [`CodecError::TypeMismatch`] if the next byte does not equal
     /// `expected`, or [`CodecError::UnexpectedEnd`] if the input is truncated.
     pub fn read_fixed_byte(&mut self, expected: u8) -> Result<(), CodecError> {
-        // REMODEL: source is `take(1)?.first().copied().ok_or(UnexpectedEnd)`.
-        // Same bounds check as layer-1 `get_u8`.
+        // Bounds-checked read via `get_u8`; truncation is UnexpectedEnd.
         let byte = get_u8(self.take(1)?, 0)?;
         if byte == expected {
             Ok(())
@@ -407,9 +400,8 @@ impl<'a> Reader<'a> {
     /// the new key does not strictly exceed `*last_key`.
     pub fn next_map_key(&mut self, last_key: &mut Option<u64>) -> Result<u64, CodecError> {
         let key = self.read_uint()?;
-        // REMODEL: source is `if let Some(last) = *last_key && key <= last`.
-        // Nested `if let` is the same strictly-ascending check; avoids a
-        // let-chain that Aeneas does not model.
+        // Strictly-ascending check as a nested `if let`; Aeneas does not
+        // model let-chains.
         if let Some(last) = *last_key {
             if key <= last {
                 return Err(CodecError::NonCanonicalKeyOrder);
@@ -422,10 +414,9 @@ impl<'a> Reader<'a> {
 
 /// Index `bytes[i]` as `Result`, never a panic.
 ///
-/// REMODEL: source uses `slice::first().copied().ok_or(UnexpectedEnd)` and
-/// `try_into` on a length-checked slice. Both became Aeneas-unknown externals
-/// (`Option::ok_or`, `Option::copied`, `TryFrom<&[u8]> for [u8; N]`,
-/// `Result::map_err`). `slice::get` + `match` is the same bounds check.
+/// `slice::get` + `match` is used instead of `Option::ok_or`,
+/// `Option::copied`, `TryFrom<&[u8]> for [u8; N]` and `Result::map_err`,
+/// which Aeneas treats as unknown externals.
 fn get_u8(bytes: &[u8], i: usize) -> Result<u8, CodecError> {
     match bytes.get(i) {
         Some(b) => Ok(*b),
@@ -437,10 +428,10 @@ fn get_u8(bytes: &[u8], i: usize) -> Result<u8, CodecError> {
 ///
 /// # Errors
 /// As [`Reader::read_uint`].
-// EXTRACT: public `&[u8]` entry point so the no-panic theorem is a function of
-// hostile bytes (Binder `parse_one` shape). Body is `Reader::new` + method.
+// Public `&[u8]` entry point so the no-panic theorem is a function of
+// hostile bytes. Body is `Reader::new` + method.
 pub fn read_uint(buf: &[u8]) -> Result<u64, CodecError> {
-    // EXTRACT: wrapper; source exposes only the method on `Reader`.
+    // Thin wrapper over the `Reader` method.
     let mut reader = Reader::new(buf);
     reader.read_uint()
 }
@@ -449,10 +440,10 @@ pub fn read_uint(buf: &[u8]) -> Result<u64, CodecError> {
 ///
 /// # Errors
 /// As [`Reader::read_bstr`].
-// EXTRACT: public `&[u8]` entry point so the no-panic theorem is a function of
-// hostile bytes (Binder `parse_one` shape). Body is `Reader::new` + method.
+// Public `&[u8]` entry point so the no-panic theorem is a function of
+// hostile bytes. Body is `Reader::new` + method.
 pub fn read_bstr(buf: &[u8]) -> Result<&[u8], CodecError> {
-    // EXTRACT: wrapper; source exposes only the method on `Reader`.
+    // Thin wrapper over the `Reader` method.
     let mut reader = Reader::new(buf);
     reader.read_bstr()
 }
@@ -461,10 +452,10 @@ pub fn read_bstr(buf: &[u8]) -> Result<&[u8], CodecError> {
 ///
 /// # Errors
 /// As [`Reader::read_bstr_fixed_64`].
-// EXTRACT: public `&[u8]` entry point so the no-panic theorem is a function of
-// hostile bytes (Binder `parse_one` shape). Body is `Reader::new` + method.
+// Public `&[u8]` entry point so the no-panic theorem is a function of
+// hostile bytes. Body is `Reader::new` + method.
 pub fn read_bstr_fixed_64(buf: &[u8]) -> Result<[u8; 64], CodecError> {
-    // EXTRACT: wrapper; source exposes only the method on `Reader`.
+    // Thin wrapper over the `Reader` method.
     let mut reader = Reader::new(buf);
     reader.read_bstr_fixed_64()
 }
@@ -473,10 +464,10 @@ pub fn read_bstr_fixed_64(buf: &[u8]) -> Result<[u8; 64], CodecError> {
 ///
 /// # Errors
 /// As [`Reader::read_array_header`].
-// EXTRACT: public `&[u8]` entry point so the no-panic theorem is a function of
-// hostile bytes (Binder `parse_one` shape). Body is `Reader::new` + method.
+// Public `&[u8]` entry point so the no-panic theorem is a function of
+// hostile bytes. Body is `Reader::new` + method.
 pub fn read_array_header(buf: &[u8]) -> Result<u64, CodecError> {
-    // EXTRACT: wrapper; source exposes only the method on `Reader`.
+    // Thin wrapper over the `Reader` method.
     let mut reader = Reader::new(buf);
     reader.read_array_header()
 }
@@ -485,19 +476,17 @@ pub fn read_array_header(buf: &[u8]) -> Result<u64, CodecError> {
 ///
 /// # Errors
 /// As [`Reader::read_map_header`].
-// EXTRACT: public `&[u8]` entry point so the no-panic theorem is a function of
-// hostile bytes (Binder `parse_one` shape). Body is `Reader::new` + method.
+// Public `&[u8]` entry point so the no-panic theorem is a function of
+// hostile bytes. Body is `Reader::new` + method.
 pub fn read_map_header(buf: &[u8]) -> Result<u64, CodecError> {
-    // EXTRACT: wrapper; source exposes only the method on `Reader`.
+    // Thin wrapper over the `Reader` method.
     let mut reader = Reader::new(buf);
     reader.read_map_header()
 }
 
 /// The four `COSE_Sign1` array slots, before protected-header decode.
 ///
-/// EXTRACT: source `verify` keeps these as locals (`protected`, `payload`,
-/// `signature_bytes`) and then decodes the protected map. This type stops
-/// before that decode. `Debug`/`Clone`/`Copy` are omitted so Aeneas does not
+/// This type stops before the protected map is decoded. `Debug`/`Clone`/`Copy` are omitted so Aeneas does not
 /// emit an unused slice `fmt` axiom.
 pub struct Envelope<'a> {
     /// Raw protected-header byte string. Not a decoded map.
@@ -510,7 +499,7 @@ pub struct Envelope<'a> {
 
 /// Reads the `COSE_Sign1` array-of-4 envelope skeleton.
 ///
-/// Order matches source `verify` before protected-header decode: array header
+/// Order before protected-header decode: array header
 /// must be 4, then protected bstr, empty unprotected map, payload bstr,
 /// 64-byte signature bstr, then [`Reader::finish`].
 ///
@@ -521,12 +510,10 @@ pub struct Envelope<'a> {
 /// bytes remain after the signature, or [`CoseError::Codec`] wrapping the
 /// same [`CodecError`] variants as the bstr readers for truncated or
 /// non-canonical slots.
-// EXTRACT: `verify` lines 221–234 that read the four array slots and
-// `finish`, minus `decode_protected_header`, `build_sig_structure`, and
-// dalek. Return type matches source `verify` prefix: `Result<_, CoseError>`.
-// `?` on `CodecError` uses [`From`] → [`CoseError::Codec`]. Truncated-bstr
-// errors are unchanged (`UnexpectedEnd`, not `WrongLength`, on a short
-// signature body).
+// Reads the four array slots and `finish`; protected-header decoding,
+// `Sig_structure` building and signature verification are separate.
+// `?` on `CodecError` uses [`From`] → [`CoseError::Codec`]. A short
+// signature body is `UnexpectedEnd`, not `WrongLength`.
 pub fn read_sign1_envelope(buf: &[u8]) -> Result<Envelope<'_>, CoseError> {
     let mut reader = Reader::new(buf);
     let count = reader.read_array_header()?;
@@ -557,9 +544,8 @@ pub fn read_sign1_envelope(buf: &[u8]) -> Result<Envelope<'_>, CoseError> {
 /// exactly `{1, 4, 100}`, [`CoseError::UnsupportedAlgorithm`] if `alg` is not
 /// `-8`, [`CoseError::UnknownTyp`] if `typ` is not `1..=4`, or
 /// [`CoseError::Codec`] for other structural violations.
-// EXTRACT: source `decode_protected_header` (cose/mod.rs) is crate-private;
-// public here so the no-panic theorem is a function of hostile bytes.
-// Unroll is source syntax (three `next_map_key`), not a generic map walker.
+// Public so the no-panic theorem is a function of hostile bytes. The map is
+// unrolled (three `next_map_key` calls), not a generic map walker.
 pub fn decode_protected_header(bytes: &[u8]) -> Result<([u8; 16], Typ), CoseError> {
     let mut reader = Reader::new(bytes);
     let count = reader.read_map_header()?;
@@ -572,7 +558,6 @@ pub fn decode_protected_header(bytes: &[u8]) -> Result<([u8; 16], Typ), CoseErro
     if key != 1 {
         return Err(CoseError::MalformedProtectedHeader);
     }
-    // REMODEL: source is `read_fixed_byte(...).map_err(|_bad_alg| UnsupportedAlgorithm)`.
     // Any failure (wrong byte or truncated) stays UnsupportedAlgorithm.
     match reader.read_fixed_byte(ALG_EDDSA_BYTE) {
         Ok(()) => {}
@@ -590,7 +575,6 @@ pub fn decode_protected_header(bytes: &[u8]) -> Result<([u8; 16], Typ), CoseErro
         return Err(CoseError::MalformedProtectedHeader);
     }
     let typ_raw = reader.read_uint()?;
-    // REMODEL: source is `Typ::from_u64(...).map_err(|_unknown| UnknownTyp)`.
     // InvalidEnumValue (and only that, from this match) becomes UnknownTyp.
     let typ = match Typ::from_u64(typ_raw) {
         Ok(typ) => typ,
@@ -603,9 +587,8 @@ pub fn decode_protected_header(bytes: &[u8]) -> Result<([u8; 16], Typ), CoseErro
 
 /// A fixed `[u8; MAX_MESSAGE_LEN]` output buffer.
 ///
-/// EXTRACT: source `SliceSink` borrows `&mut [u8]` and implements a `Sink`
-/// trait (also for `Vec<u8>` under alloc). Owned array so Aeneas does not see
-/// `FnOnce` + `&mut [u8; N]` (Binder `&mut [u8; N]` trap). No trait, no Vec.
+/// Owned array, so Aeneas does not see `FnOnce` + `&mut [u8; N]`. No trait,
+/// no `Vec`.
 struct SliceSink {
     buf: [u8; MAX_MESSAGE_LEN],
     len: usize,
@@ -613,7 +596,6 @@ struct SliceSink {
 
 impl SliceSink {
     /// An initially-empty sink.
-    // EXTRACT: source `new` wraps a caller `&mut [u8]`.
     const fn new() -> Self {
         Self {
             buf: [0_u8; MAX_MESSAGE_LEN],
@@ -631,15 +613,15 @@ impl SliceSink {
     /// # Errors
     /// Returns [`CodecError::BufferTooSmall`] if the sink has no room left.
     fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), CodecError> {
-        // REMODEL: `Option::ok_or` is an Aeneas-unknown external (opaque axiom).
-        // Same `checked_add` + `get_mut` as source; `None` is still BufferTooSmall.
+        // `Option::ok_or` is an Aeneas-unknown external (opaque axiom), so
+        // `checked_add` + `get_mut` are matched directly; `None` is BufferTooSmall.
         let end = match self.len.checked_add(bytes.len()) {
             Some(end) => end,
             None => return Err(CodecError::BufferTooSmall),
         };
         match self.buf.get_mut(self.len..end) {
             Some(dest) => {
-                // REMODEL: copy bounded by remaining buffer. Source
+                // Copy bounded by remaining buffer.
                 // `copy_from_slice` panics if dest/src lengths differ; Aeneas
                 // models that as `fail`. The lengths already match after
                 // `get_mut(len..len+bytes.len())`; the check puts `copy_from_slice`
@@ -658,8 +640,7 @@ impl SliceSink {
 
 /// Index `be[i]` as `Result`, never a panic.
 ///
-/// REMODEL: source uses `be.get(i).copied().ok_or(BufferTooSmall)` on
-/// `u64::to_be_bytes()`. Same bounds check; `None` is still BufferTooSmall
+/// Bounds-checked index on `u64::to_be_bytes()`; `None` is BufferTooSmall
 /// (unlike [`get_u8`], which is UnexpectedEnd on the decoder path).
 fn be_byte(be: &[u8; 8], i: usize) -> Result<u8, CodecError> {
     match be.get(i) {
@@ -670,29 +651,29 @@ fn be_byte(be: &[u8; 8], i: usize) -> Result<u8, CodecError> {
 
 /// Writes a canonical CBOR head (major type + argument) in smallest-form encoding.
 ///
-/// EXTRACT: source is generic over `impl Sink`. This path only has [`SliceSink`].
+/// The only sink on this path is [`SliceSink`].
 ///
 /// # Errors
 /// Returns [`CodecError::BufferTooSmall`] if `sink` has no room left.
 fn write_head(sink: &mut SliceSink, major_base: u8, arg: u64) -> Result<(), CodecError> {
     if arg < 24 {
-        // REMODEL: `u8::try_from(arg)` is an Aeneas-unknown `TryFrom<u64>` axiom.
-        // `arg < 24` already fits in `u8`; same bytes as source.
+        // `u8::try_from(arg)` is an Aeneas-unknown `TryFrom<u64>` axiom.
+        // `arg < 24` already fits in `u8`.
         #[allow(clippy::cast_possible_truncation)]
         let small = arg as u8;
         return sink.write_bytes(&[major_base | small]);
     }
     let be = arg.to_be_bytes();
-    // REMODEL: `u8::try_from(arg).is_ok()` — same bound as layer 1.
+    // Equivalent to `u8::try_from(arg).is_ok()`.
     if arg <= u64::from(u8::MAX) {
         let byte = be_byte(&be, 7)?;
         return sink.write_bytes(&[major_base | 0x18, byte]);
     }
-    // REMODEL: `u16::try_from(arg).is_ok()`; unroll the 2-byte `copy_from_slice`.
+    // Equivalent to `u16::try_from(arg).is_ok()`; unroll the 2-byte `copy_from_slice`.
     if arg <= u64::from(u16::MAX) {
         return sink.write_bytes(&[major_base | 0x19, be_byte(&be, 6)?, be_byte(&be, 7)?]);
     }
-    // REMODEL: `u32::try_from(arg).is_ok()`; unroll the 4-byte `copy_from_slice`.
+    // Equivalent to `u32::try_from(arg).is_ok()`; unroll the 4-byte `copy_from_slice`.
     if arg <= u64::from(u32::MAX) {
         return sink.write_bytes(&[
             major_base | 0x1A,
@@ -717,12 +698,12 @@ fn write_head(sink: &mut SliceSink, major_base: u8, arg: u64) -> Result<(), Code
 
 /// Writes `bytes` as a canonical CBOR definite-length byte string (major type 2).
 ///
-/// EXTRACT: source is generic over `impl Sink`. This path only has [`SliceSink`].
+/// The only sink on this path is [`SliceSink`].
 ///
 /// # Errors
 /// Returns [`CodecError::BufferTooSmall`] if `sink` has no room left.
 fn write_bstr(sink: &mut SliceSink, bytes: &[u8]) -> Result<(), CodecError> {
-    // REMODEL: `u64::try_from(bytes.len()).map_err(...)` is an Aeneas-unknown
+    // `u64::try_from(bytes.len()).map_err(...)` is an Aeneas-unknown
     // `TryFrom<usize>` / `map_err` pair. `usize` fits in `u64` on this crate's
     // targets; LengthOverflow cannot fire here.
     let len = bytes.len() as u64;
@@ -732,14 +713,13 @@ fn write_bstr(sink: &mut SliceSink, bytes: &[u8]) -> Result<(), CodecError> {
 
 /// Writes `text` as a canonical CBOR definite-length UTF-8 text string (major type 3).
 ///
-/// EXTRACT: source is generic over `impl Sink` and takes `&str` (`text.as_bytes()`).
-/// This path only has [`SliceSink`] and only writes the RFC 9052 context string
-/// `Signature1` (ASCII), so the argument is already bytes.
+/// The only sink on this path is [`SliceSink`], and the only text written is
+/// the RFC 9052 context string `Signature1` (ASCII), so the argument is bytes.
 ///
 /// # Errors
 /// Returns [`CodecError::BufferTooSmall`] if `sink` has no room left.
 fn write_text(sink: &mut SliceSink, text: &[u8]) -> Result<(), CodecError> {
-    // REMODEL: same `u64::try_from` replacement as [`write_bstr`].
+    // Cast as in [`write_bstr`].
     let len = text.len() as u64;
     write_head(sink, MAJOR_TEXT, len)?;
     sink.write_bytes(text)
@@ -747,7 +727,7 @@ fn write_text(sink: &mut SliceSink, text: &[u8]) -> Result<(), CodecError> {
 
 /// Writes a canonical CBOR definite-length array header (major type 4) for `len` items.
 ///
-/// EXTRACT: source is generic over `impl Sink`. This path only has [`SliceSink`].
+/// The only sink on this path is [`SliceSink`].
 ///
 /// # Errors
 /// Returns [`CodecError::BufferTooSmall`] if `sink` has no room left.
@@ -757,9 +737,8 @@ fn write_array_header(sink: &mut SliceSink, len: u64) -> Result<(), CodecError> 
 
 /// RFC 9052 `Sig_structure` bytes in a fixed [`MAX_MESSAGE_LEN`]-byte buffer.
 ///
-/// EXTRACT: source `build_sig_structure` returns a prefix `&[u8]` into a
-/// caller-supplied `&mut [u8]`. This type owns the filled buffer so the
-/// public function does not take `FnOnce` + `&mut [u8; N]` (Binder `&mut [u8; N]` trap).
+/// This type owns the filled buffer so the public function does not take
+/// `FnOnce` + `&mut [u8; N]`.
 pub struct SigStructure {
     /// Encoded bytes, zero-padded after [`Self::len`].
     pub buf: [u8; MAX_MESSAGE_LEN],
@@ -773,8 +752,7 @@ pub struct SigStructure {
 /// # Errors
 /// Returns [`CoseError::Codec`] wrapping [`CodecError::BufferTooSmall`] if the
 /// reconstructed bytes do not fit.
-// EXTRACT: source takes `out: &mut [u8]` and returns `out.get(..written_len)`.
-// Buffer is built locally and returned filled (Binder close).
+// The buffer is built locally and returned filled.
 pub fn build_sig_structure(
     typ: Typ,
     protected: &[u8],
@@ -784,7 +762,7 @@ pub fn build_sig_structure(
     write_array_header(&mut sink, 4)?;
     write_text(&mut sink, b"Signature1")?;
     write_bstr(&mut sink, protected)?;
-    // EXTRACT: same match as [`external_aad`], with byte literals so Aeneas
+    // Same match as [`external_aad`], with byte literals so Aeneas
     // does not mix a `'static` global slice with `&mut SliceSink`.
     match typ {
         Typ::License => write_bstr(&mut sink, b"kntrl/license/v1")?,
@@ -794,7 +772,6 @@ pub fn build_sig_structure(
     }
     write_bstr(&mut sink, payload)?;
     let written_len = sink.len();
-    // REMODEL: source is `out.get(..written_len).ok_or(BufferTooSmall)`.
     // A length check avoids re-slicing the owned array (Aeneas bottoms).
     if written_len > MAX_MESSAGE_LEN {
         return Err(CoseError::Codec(CodecError::BufferTooSmall));
@@ -808,9 +785,9 @@ pub fn build_sig_structure(
 /// Authoritative `kid`/`typ` and still-undecoded payload from a `COSE_Sign1`
 /// envelope, before signature verification.
 ///
-/// EXTRACT: source `Parsed` in `cose/mod.rs`. `Debug`/`Clone`/`Copy` are
-/// omitted so Aeneas does not emit an unused slice `fmt` axiom. Crypto is
-/// not represented: this is the pre-dalek view of `verify`.
+/// `Debug`/`Clone`/`Copy` are omitted so Aeneas does not emit an unused slice
+/// `fmt` axiom. Crypto is not represented: this is the view before signature
+/// verification.
 pub struct Parsed<'a> {
     /// 16-byte key identifier from protected-header key 4.
     pub kid: [u8; 16],
@@ -823,7 +800,7 @@ pub struct Parsed<'a> {
 /// Parses a `COSE_Sign1` envelope up to `Sig_structure`, without verifying
 /// the signature.
 ///
-/// Order matches source `verify` before dalek: array-of-4 envelope, protected
+/// Order: array-of-4 envelope, protected
 /// header `{1,4,100}`, then [`build_sig_structure`]. The 64-byte signature
 /// slot is consumed and discarded. The reconstructed `Sig_structure` buffer
 /// is discarded; [`CodecError::BufferTooSmall`] stays [`Err`].
@@ -831,9 +808,7 @@ pub struct Parsed<'a> {
 /// # Errors
 /// As [`read_sign1_envelope`], [`decode_protected_header`], and
 /// [`build_sig_structure`].
-// EXTRACT: verify minus crypto. Source `cose/mod.rs` 221–239 then
-// `Ok(Parsed { kid, typ, payload })` at 248. CUT 241–246 (dalek). No pubkey.
-// Body composes [`read_sign1_envelope`] + [`decode_protected_header`] +
+// Verification minus crypto: no public key. Body composes [`read_sign1_envelope`] + [`decode_protected_header`] +
 // [`build_sig_structure`], which is the same byte sequence as inlining
 // `Reader::new` / array4 / protected bstr / empty map / payload bstr /
 // sig64 / `finish`.
@@ -855,21 +830,19 @@ pub fn parse_sign1<'a>(bytes: &'a [u8]) -> Result<Parsed<'a>, CoseError> {
 /// # Errors
 /// As [`Reader::read_array_header`] and [`Reader::read_uint`]: truncated input,
 /// wrong major type, non-canonical length, reserved/indefinite additional-info.
-// EXTRACT: specialization of `slice_validated_array` (`reader.rs`) with
-// `validate_elem = |r| r.read_uint().map(|_| ())`. Source takes `impl FnMut`;
-// Charon/Aeneas do not model that callback. The `while seen < count` is kept
+// Specialization of a generic validated-array walk with
+// `validate_elem = |r| r.read_uint().map(|_| ())`. A generic `impl FnMut`
+// callback is not modelled by Charon/Aeneas. The `while seen < count` is kept
 // — the bound is the array count decoded from the hostile bytes, not a
-// compile-time constant. Not three unrolled `next_map_key` (layer 4 header).
-// Source also snapshots `remaining()` and returns the occupied slice; this
-// path only needs no-panic of the count loop, so the slice return is dropped.
+// compile-time constant. Unlike the protected header, it is not unrolled.
+// Only no-panic of the count loop is needed, so no slice is returned.
 pub fn slice_validated_uints(buf: &[u8]) -> Result<u64, CodecError> {
-    // EXTRACT: public `&[u8]` wrapper (Binder `parse_one` shape).
+    // Public `&[u8]` wrapper.
     let mut reader = Reader::new(buf);
     let count = reader.read_array_header()?;
     let mut seen = 0_u64;
-    // REMODEL: Aeneas rejects `?` / `return` inside `while` ("Early returns
-    // inside of loops are not supported yet"). Same control-flow as source:
-    // stop on the first `read_uint` / `checked_add` error; success is `Ok(count)`.
+    // Aeneas rejects `?` / `return` inside `while` ("Early returns
+    // inside of loops are not supported yet"). Stop on the first `read_uint` / `checked_add` error; success is `Ok(count)`.
     // `ok_or` is also an Aeneas-unknown external; `None` is still UnexpectedEnd.
     let mut err: Option<CodecError> = None;
     while seen < count && err.is_none() {
@@ -938,10 +911,7 @@ mod tests {
         }
     }
 
-    /// Canonical encodings of the smallest-form uint boundaries from the source
-    /// `should_round_trip_uint_smallest_form_boundaries` test, written by hand
-    /// because the encoder is not extracted.
-    // EXTRACT: source builds these via `write_uint`; vectors match RFC 8949 §3.1.
+    /// Canonical encodings of the smallest-form uint boundaries (RFC 8949 §3.1).
     #[test]
     fn should_decode_uint_smallest_form_boundaries() {
         let cases: &[(&[u8], u64)] = &[
@@ -1018,13 +988,13 @@ mod tests {
         );
     }
 
-    /// Copied from source `should_reject_non_canonical_uint_length`.
+    /// Extra-width encodings of small values are rejected.
     #[test]
     fn should_reject_non_canonical_uint_length() {
         let bytes = [0x18_u8, 0x05];
         let err = read_uint(&bytes).expect_err("2-byte form of 5 must be rejected");
         assert_eq!(err, CodecError::NonCanonicalLength);
-        // REMODEL: extra-width forms that `try_from` rejected in source.
+        // Extra-width forms.
         assert_eq!(
             read_uint(&[0x19, 0x00, 0xFF]),
             Err(CodecError::NonCanonicalLength)
