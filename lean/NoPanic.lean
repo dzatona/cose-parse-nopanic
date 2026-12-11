@@ -1,7 +1,8 @@
--- Handwritten no-panic theorem. Aeneas generates `CoseParseNopanic.lean` from
--- `llbc/cose_parse_nopanic.llbc`; this file is not Aeneas output.
+-- No-panic theorems for the extracted `CoseParseNopanic` definitions.
+-- Aeneas generates `CoseParseNopanic.lean` from `llbc/cose_parse_nopanic.llbc`;
+-- this file is not Aeneas output.
 --
--- Panic model (Binder spike): Aeneas puts every function in the `Result`
+-- Panic model: Aeneas puts every function in the `Result`
 -- monad `ok v | fail e | div`. A panic (overflow, OOB index, unwrap, ...) is
 -- exactly `fail`. No-panic is `∀ inputs, ∃ v, f inputs = ok v`. A codec
 -- rejection is `ok (Result.Err CodecError)` (or `CoseError` on the envelope
@@ -464,9 +465,9 @@ theorem parse_sign1_no_panic (bytes : Slice U8) :
 `write_head` emits a canonical head; `read_head` rejects extra-width forms.
 `major_base` must be a clean major type (low 5 bits clear), matching
 `MAJOR_UNSIGNED` / `MAJOR_BSTR` / `MAJOR_TEXT` / `MAJOR_ARRAY` / `MAJOR_MAP`.
-The 2-byte / 4-byte / 8-byte argument forms are left unproved: `to_be_bytes`
-plus the unrolled `be_byte` ladder is a larger extracted term than the
-inline (0..=23) and 1-byte (24..=255) cases. -/
+Only the inline (0..=23) case is covered by `write_head_ai0_23_eq`; the
+2-byte / 4-byte / 8-byte argument forms (`to_be_bytes` plus the unrolled
+`be_byte` ladder) are not proved here. -/
 
 /-- Written prefix of a `SliceSink`. Length is bounded by the array width. -/
 def written_bytes (sink : SliceSink) : Slice U8 :=
@@ -1463,7 +1464,7 @@ theorem slice_validated_uints_loop_spec
   slice_validated_uints_loop_no_div reader count seen err
 
 /-- For every byte slice, `slice_validated_uints` returns `ok _`
-    (the array count or `CodecError`). The extracted body contains a `while`
+    (the array count or a `CodecError`). The body contains a `while`
     over the decoded array count. -/
 theorem slice_validated_uints_no_panic (buf : Slice U8) :
     ∃ r, slice_validated_uints buf = ok r := by
@@ -1471,7 +1472,7 @@ theorem slice_validated_uints_no_panic (buf : Slice U8) :
   unfold slice_validated_uints
   nstep
 
--- Expected: propext, Classical.choice, Quot.sound. See reports/PROOF.md.
+-- Expected: propext, Classical.choice, Quot.sound.
 #print axioms read_uint_no_panic
 #print axioms read_bstr_no_panic
 #print axioms read_bstr_fixed_64_no_panic

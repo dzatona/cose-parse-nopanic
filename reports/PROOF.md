@@ -1,7 +1,5 @@
 # PROOF — `slice_validated_uints_no_panic` (loop) + `parse_sign1_no_panic`
 
-Current proof. Earlier layer transcripts: [`history/`](history/).
-
 ## Loop theorem
 
 For every hostile byte slice, the extracted looping array-of-uints
@@ -23,11 +21,11 @@ Theorems: `NoPanic.slice_validated_uints_no_panic`,
 `NoPanic.slice_validated_uints_loop_no_div`. Axioms: `propext`,
 `Classical.choice`, `Quot.sound`.
 
-## Finale claim
+## Envelope claim
 
 For every hostile byte slice, the extracted `COSE_Sign1` envelope parse
-(`verify` minus crypto) returns in the Aeneas `ok` monad. It does **not**
-prove RFC 9052 / RFC 9053 correctness, Ed25519, or product `Typ` meaning.
+(signature verification minus crypto) returns in the Aeneas `ok` monad. It does **not**
+prove RFC 9052 / RFC 9053 correctness, Ed25519, or application `Typ` meaning.
 
 ```
 ∀ bytes, ∃ r, parse_sign1 bytes = ok r
@@ -48,11 +46,11 @@ payload after envelope + protected header + `Sig_structure`.
 `fail` would be panic / OOB / unwrap.
 
 Not `∀ pubkey`. Not `SignatureInvalid` / `InvalidPublicKey`. Those are
-dalek, outside `parse_sign1`. This proves `cose_parse_nopanic`, not
-`kntrl-license-core` in place.
+the signature library, outside `parse_sign1`. This proves
+`cose_parse_nopanic` only.
 
 Theorem in `lean/NoPanic.lean`: `NoPanic.parse_sign1_no_panic`. No `sorry`.
-Layer theorems still hold: `read_uint_no_panic`, `read_bstr_no_panic`,
+Component theorems: `read_uint_no_panic`, `read_bstr_no_panic`,
 `read_bstr_fixed_64_no_panic`, `read_array_header_no_panic`,
 `read_map_header_no_panic`, `read_sign1_envelope_no_panic`,
 `decode_protected_header_no_panic`, `build_sig_structure_no_panic`,
@@ -85,8 +83,6 @@ then `read_head`).
 Theorems: `NoPanic.read_head_ok_smallest_form`,
 `NoPanic.read_uint_ok_is_canonical`. No `sorry`. Axioms: `propext`,
 `Classical.choice`, `Quot.sound` (same as `read_uint_no_panic`).
-Only handwritten `lean/NoPanic.lean` changed; `PROOF.sha256` of
-Rust/llbc/generated Lean is unchanged.
 
 ## Live run
 
@@ -179,4 +175,4 @@ import NoPanic
 EOF
 ```
 
-See `TOOLCHAIN.md` for pins. Layer transcripts: `history/`.
+See `TOOLCHAIN.md` for pins.

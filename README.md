@@ -1,10 +1,10 @@
 # cose-parse-nopanic
 
 Machine-checked no-panic proof of a `COSE_Sign1` envelope parse: the
-pre-crypto prefix of `verify`. Not Ed25519. Not full RFC 8949 / RFC 9052 /
+pre-crypto prefix of signature verification. Not Ed25519. Not full RFC 8949 / RFC 9052 /
 RFC 9053.
 
-Not the KNTRL product tree. Not a Runtime Verification repository.
+Not a Runtime Verification repository.
 Work and name: Dmitrii Zatona. License: Apache-2.0.
 
 **Proved:** for every `&[u8]`, `parse_sign1` in **this** crate returns
@@ -14,9 +14,8 @@ decoded array count, not generic `slice_validated_array`) never panics;
 Aeneas `loop` is discharged with `loop.spec_decr_nat`. Also proved:
 if `read_uint` returns `Ok(n)`, the head is RFC 8949 §4.2.1 smallest-form
 major-0 for `n` (decode-only; not encode-then-decode). This crate contains
-an extracted/remodeled wrapper around the pre-crypto control flow of
-`verify`, plus that looping specialization; it is not a proof of
-`kntrl-license-core` in place.
+a wrapper around the pre-crypto control flow of `COSE_Sign1` verification,
+plus that looping specialization.
 
 That path is: array of 4, protected/payload/signature bstrs, empty
 unprotected map, protected header `{1: -8, 4: kid, 100: typ}`, then
@@ -33,7 +32,6 @@ below are the proof artifacts.
 Reports: [`reports/PROOF.md`](reports/PROOF.md),
 [`reports/EXTRACT.md`](reports/EXTRACT.md),
 [`reports/TOOLCHAIN.md`](reports/TOOLCHAIN.md).
-Earlier layer transcripts: [`reports/history/`](reports/history/).
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines separate
 Rust and Lean jobs. The Rust job runs `sha256sum -c reports/PROOF.sha256`,
 checking `rust/src/lib.rs`, `rust/Cargo.toml`, `rust/Cargo.lock`,
@@ -47,8 +45,9 @@ includes anything outside `propext`, `Classical.choice`, or
 `Quot.sound`. The workflow includes no Charon or Aeneas-extraction
 command.
 
-[Binder](https://github.com/runtimeverification/kernel-rust-verification-spike)
-is the Charon/Aeneas/Lean pipeline this proof follows (same pins).
+The proof follows the Charon/Aeneas/Lean pipeline of
+[kernel-rust-verification-spike](https://github.com/runtimeverification/kernel-rust-verification-spike)
+(same pins).
 
 ## Reproduce
 
